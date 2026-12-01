@@ -1,0 +1,338 @@
+
+--[[
+    KING DIKAA V1
+    RBXM IMPORTER
+    Official Roblox Studio Plugin
+
+    Supports:
+    - .rbxm
+    - File scanning
+    - Model insertion
+    - Script preservation
+    - Safe script import (disabled by default)
+]]
+
+local StudioService = game:GetService("StudioService")
+local SerializationService = game:GetService("SerializationService")
+local Selection = game:GetService("Selection")
+
+local VERSION = "KING DIKAA V1"
+
+-- COLORS
+local C = {
+    Background = Color3.fromRGB(3, 15, 9),
+    Panel = Color3.fromRGB(7, 29, 17),
+    Green = Color3.fromRGB(72, 230, 105),
+    DarkGreen = Color3.fromRGB(10, 65, 32),
+    White = Color3.fromRGB(235, 255, 239),
+    Gray = Color3.fromRGB(145, 180, 151),
+    Red = Color3.fromRGB(230, 80, 80)
+}
+
+-- TOOLBAR
+local toolbar = plugin:CreateToolbar("KING DIKAA")
+
+local openButton = toolbar:CreateButton(
+    "KING DIKAA",
+    "Open KING DIKAA V1 Importer",
+    ""
+)
+
+-- WIDGET
+local widgetInfo = DockWidgetPluginGuiInfo.new(
+    Enum.InitialDockState.Float,
+    false,
+    false,
+    520,
+    620,
+    350,
+    400
+)
+
+local widget = plugin:CreateDockWidgetPluginGui(
+    "KING_DIKAA_V1",
+    widgetInfo
+)
+
+widget.Title = VERSION .. " 👑"
+
+-- UI HELPERS
+local function create(class, properties, parent)
+    local object = Instance.new(class)
+
+    for key, value in pairs(properties) do
+        object[key] = value
+    end
+
+    object.Parent = parent
+    return object
+end
+
+local function corner(object, radius)
+    create("UICorner", {
+        CornerRadius = UDim.new(0, radius)
+    }, object)
+end
+
+-- MAIN
+local main = create("Frame", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = C.Background,
+    BorderSizePixel = 0
+}, widget)
+
+-- HEADER
+local header = create("Frame", {
+    Size = UDim2.new(1, 0, 0, 65),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0
+}, main)
+
+local heading = create("TextLabel", {
+    Size = UDim2.new(1, -25, 1, 0),
+    Position = UDim2.fromOffset(15, 0),
+    BackgroundTransparency = 1,
+    Text = "👑 KING DIKAA V1",
+    TextColor3 = C.Green,
+    Font = Enum.Font.GothamBold,
+    TextSize = 21,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, header)
+
+-- SCAN BUTTON
+local scanButton = create("TextButton", {
+    Size = UDim2.new(1, -30, 0, 55),
+    Position = UDim2.fromOffset(15, 80),
+    BackgroundColor3 = C.Green,
+    Text = "SCAN FILES",
+    TextColor3 = C.Background,
+    Font = Enum.Font.GothamBold,
+    TextSize = 18,
+    AutoButtonColor = true
+}, main)
+
+corner(scanButton, 12)
+
+-- STATUS
+local status = create("TextLabel", {
+    Size = UDim2.new(1, -30, 0, 35),
+    Position = UDim2.fromOffset(15, 145),
+    BackgroundColor3 = C.Panel,
+    Text = "STATUS: READY | FILES: 0",
+    TextColor3 = C.Green,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, main)
+
+corner(status, 7)
+
+-- FILE LIST
+local list = create("ScrollingFrame", {
+    Size = UDim2.new(1, -30, 1, -230),
+    Position = UDim2.fromOffset(15, 190),
+    BackgroundColor3 = C.Panel,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    ScrollBarImageColor3 = C.Green,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y
+}, main)
+
+corner(list, 12)
+
+create("UIPadding", {
+    PaddingTop = UDim.new(0, 10),
+    PaddingLeft = UDim.new(0, 10),
+    PaddingRight = UDim.new(0, 10),
+    PaddingBottom = UDim.new(0, 10)
+}, list)
+
+create("UIListLayout", {
+    Padding = UDim.new(0, 10),
+    SortOrder = Enum.SortOrder.LayoutOrder
+}, list)
+
+-- FOOTER
+local footer = create("TextLabel", {
+    Size = UDim2.new(1, -30, 0, 25),
+    Position = UDim2.new(0, 15, 1, -30),
+    BackgroundTransparency = 1,
+    Text = "KING DIKAA V1 | RBXM IMPORTER",
+    TextColor3 = C.Gray,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, main)
+
+local files = {}
+local busy = false
+
+-- CLEAR LIST
+local function clearList()
+    for _, child in ipairs(list:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+end
+
+-- IMPORT FILE
+local function importFile(file, button)
+    if busy then return end
+    busy = true
+
+    button.Text = "IMPORTING..."
+
+    local success, result = pcall(function()
+        local raw = file:GetBinaryContents()
+        local binary = buffer.fromstring(raw)
+
+        return SerializationService:
+            DeserializeInstancesAsync(binary)
+    end)
+
+    if not success then
+        button.Text = "FAILED"
+        status.Text = "IMPORT ERROR - CHECK OUTPUT"
+        status.TextColor3 = C.Red
+        warn("[KING DIKAA V1]", result)
+        busy = false
+        return
+    end
+
+    local inserted = {}
+    local scriptCount = 0
+
+    for _, object in ipairs(result) do
+        -- Keep imported scripts from executing automatically.
+        for _, descendant in ipairs(object:GetDescendants()) do
+            if descendant:IsA("BaseScript") then
+                descendant.Disabled = true
+                scriptCount += 1
+            end
+        end
+
+        if object:IsA("BaseScript") then
+            object.Disabled = true
+            scriptCount += 1
+        end
+
+        object.Parent = workspace
+        table.insert(inserted, object)
+    end
+
+    Selection:Set(inserted)
+
+    button.Text = "INSERTED"
+
+    status.Text = "SUCCESS | " ..
+        #inserted .. " ROOT OBJECTS | " ..
+        scriptCount .. " SCRIPTS DISABLED"
+
+    status.TextColor3 = C.Green
+
+    print("[KING DIKAA V1] Import successful:", file.Name)
+
+    busy = false
+end
+
+-- CREATE FILE ITEM
+local function createFileItem(file, index)
+    local row = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 78),
+        BackgroundColor3 = C.Background,
+        BorderSizePixel = 0,
+        LayoutOrder = index
+    }, list)
+
+    corner(row, 10)
+
+    local name = create("TextLabel", {
+        Size = UDim2.new(1, -135, 0, 35),
+        Position = UDim2.fromOffset(12, 8),
+        BackgroundTransparency = 1,
+        Text = file.Name,
+        TextColor3 = C.White,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    }, row)
+
+    local extension = create("TextLabel", {
+        Size = UDim2.new(1, -135, 0, 20),
+        Position = UDim2.fromOffset(12, 43),
+        BackgroundTransparency = 1,
+        Text = "RBXM MODEL FILE",
+        TextColor3 = C.Gray,
+        Font = Enum.Font.Gotham,
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left
+    }, row)
+
+    local insert = create("TextButton", {
+        Size = UDim2.fromOffset(105, 42),
+        Position = UDim2.new(1, -115, 0.5, -21),
+        BackgroundColor3 = C.DarkGreen,
+        Text = "INSERT",
+        TextColor3 = C.Green,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13
+    }, row)
+
+    corner(insert, 9)
+
+    insert.Activated:Connect(function()
+        importFile(file, insert)
+    end)
+end
+
+-- SCAN FILES
+local function scanFiles()
+    if busy then return end
+
+    scanButton.Text = "SCANNING..."
+    status.Text = "SELECT YOUR RBXM FILES"
+    status.TextColor3 = C.Green
+
+    local success, result = pcall(function()
+        return StudioService:PromptImportFilesAsync({
+            "rbxm"
+        })
+    end)
+
+    scanButton.Text = "SCAN FILES"
+
+    if not success then
+        status.Text = "SCAN FAILED"
+        status.TextColor3 = C.Red
+        warn("[KING DIKAA V1]", result)
+        return
+    end
+
+    clearList()
+    files = result or {}
+
+    for index, file in ipairs(files) do
+        createFileItem(file, index)
+    end
+
+    status.Text = "STATUS: READY | FILES: " .. #files
+
+    if #files == 0 then
+        status.Text = "NO FILES SELECTED"
+    end
+end
+
+scanButton.Activated:Connect(scanFiles)
+
+-- OPEN/CLOSE
+openButton.Click:Connect(function()
+    widget.Enabled = not widget.Enabled
+end)
+
+print("================================")
+print(" KING DIKAA V1 LOADED")
+print(" RBXM IMPORTER READY")
+print("================================")
